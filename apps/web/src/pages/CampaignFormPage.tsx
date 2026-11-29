@@ -43,7 +43,13 @@ const minDeadline = () => {
   d.setDate(d.getDate() + LIMITS.DEADLINE_MIN_DAYS);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const defaultDeadline = () => toDateInput(new Date(Date.now() + 30 * 86_400_000).toISOString());
+/** Validasi ringan di klien sebelum draft baru dibuat, agar draft tidak tersimpan tanpa proposal. */
+const proposalProblem = (f: File, maxBytes: number) => {
+  if (f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')) return 'Proposal harus berupa file PDF.';
+  if (f.size > maxBytes) return `Ukuran file maksimal ${maxSizeLabel(maxBytes)}.`;
+  return null;
+};
+const defaultDeadline =() => toDateInput(new Date(Date.now() + 30 * 86_400_000).toISOString());
 
 export function CampaignFormPage() {
   const { id } = useParams<{ id: string }>();
@@ -71,6 +77,7 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
   const [form, setForm] = useState<Form>({ title: '', description: '', sdgCategory: '', targetAmount: 5_000_000, deadline: defaultDeadline() });
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const filesConfig = useFilesConfig();
   const [progress, setProgress] = useState<number | null>(null);
@@ -81,27 +88,39 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
   }, [existing.data]);
 
   const save = useMutation({
-    mutationFn: (data: Form) => {
+    mutationFn: async (data: Form) => {
       // Deadline = akhir hari yang dipilih (WIB tidak relevan untuk demo, simpan sebagai ISO).
       const body = { ...data, deadline: new Date(`${data.deadline}T23:59:59`).toISOString() };
-      return id ? patch<CampaignDetail>(`/campaigns/${id}`, body) : post<CampaignDetail>('/campaigns', body);
+      if (id) return patch<CampaignDetail>(`/campaigns/${id}`, body);
+      const created = await post<CampaignDetail>('/campaigns', body);
+      // Kampanye baru: PDF yang sudah dipilih langsung diunggah setelah draft dibuat.
+      if (file) {
+        try {
+          await uploadProposal(created.id, file);
+        } catch {
+          // Draft tetap tersimpan; form edit akan menampilkan proposal belum ada sehingga bisa diunggah ulang.
+        }
+      }
+      return created;
     },
+    onSettled: () => setProgress(null),
     onSuccess: (c) => {
       void qc.invalidateQueries();
       setSaved(true);
       if (!id) onCreated?.(c.id);
     },
   });
+  const uploadProposal = (campaignId: string, f: File) =>
+    attachFile({
+      url: `/campaigns/${campaignId}/documents`,
+      file: f,
+      purpose: 'campaign-document',
+      fileField: 'file',
+      config: filesConfig,
+      onProgress: setProgress,
+    });
   const upload = useMutation({
-    mutationFn: () =>
-      attachFile({
-        url: `/campaigns/${id}/documents`,
-        file: file!,
-        purpose: 'campaign-document',
-        fileField: 'file',
-        config: filesConfig,
-        onProgress: setProgress,
-      }),
+    mutationFn: () => uploadProposal(id!, file!),
     onSettled: () => setProgress(null),
     onSuccess: () => {
       setFile(null);
@@ -138,7 +157,16 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
       setErrors({ deadline: `Deadline minimal ${LIMITS.DEADLINE_MIN_DAYS} hari dari hari ini` });
       return;
     }
+    if (!id && file) {
+      const fileError = proposalProblem(file, filesConfig.maxBytes);
+      if (fileError) {
+        setErrors({});
+        setFileError(fileError);
+        return;
+      }
+    }
     setErrors({});
+    setFileError(null);
     save.mutate(parsed.data);
   };
 
@@ -208,8 +236,10 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
                 type="file"
                 accept="application/pdf,.pdf"
                 className="input"
-                disabled={!id}
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null);
+                  setFileError(null);
+                }}
               />
               {id && (
                 <button type="button" className="btn-secondary" disabled={!file || upload.isPending} onClick={() => upload.mutate()} aria-label="Unggah proposal">
@@ -218,15 +248,16 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
               )}
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              {id ? `Wajib PDF · maksimum ${maxSizeLabel(filesConfig.maxBytes)}.` : `Simpan draft dulu, lalu unggah proposal (PDF · maksimum ${maxSizeLabel(filesConfig.maxBytes)}).`}
+              {id ? `Wajib PDF · maksimum ${maxSizeLabel(filesConfig.maxBytes)}.` : `Wajib PDF · maksimum ${maxSizeLabel(filesConfig.maxBytes)}. File diunggah otomatis saat draft disimpan.`}
             </p>
+            {fileError && <p className="mt-1 text-xs text-red-600">{fileError}</p>}
           </div>
         </fieldset>
         <ErrorBox error={save.error ?? upload.error ?? submit.error} />
         {saved && !save.isPending && <SuccessBox>Tersimpan sebagai draft.</SuccessBox>}
         {!locked && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary font-normal" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : 'Simpan draft'}</button>
+            <button className="btn-secondary font-normal" disabled={save.isPending}>{save.isPending ? (progress !== null ? `Mengunggah… ${progress}%` : 'Menyimpan…') : 'Simpan draft'}</button>
             <button type="button" className="btn-primary font-normal" disabled={!id || !doc || submit.isPending} onClick={() => submit.mutate()}>
               <Send size={14} /> {c?.status === 'REJECTED' ? 'Ajukan ulang' : 'Kirim untuk review admin'}
             </button>
