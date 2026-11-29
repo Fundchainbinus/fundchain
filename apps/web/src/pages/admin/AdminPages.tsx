@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ExternalLink, FileText, RefreshCw, ShieldCheck, Terminal } from 'lucide-react';
 import { LIMITS } from '@fundchain/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, Outlet } from 'react-router-dom';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FileButton } from '../../components/FileButton';
@@ -293,6 +293,12 @@ function ReviewPanel({ id }: { id: string }) {
 export function AdminReviewsPage() {
   const [tab, setTab] = useState<ReviewTab>('PENDING');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Panel review ada di bawah tabel; tanpa scroll, klik "Review" terasa tidak melakukan apa-apa.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const openReview = (campaignId: string) => {
+    setSelectedId(campaignId);
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   const q = useQuery({
     queryKey: ['admin', 'campaigns', 'ALL'],
     queryFn: () => get<{ campaigns: CampaignSummary[] }>('/admin/campaigns', { status: 'ALL', limit: 100 }),
@@ -339,7 +345,7 @@ export function AdminReviewsPage() {
                       </td>
                       <td><ProposalCell doc={c.proposal} /></td>
                       <td>
-                        <button type="button" className="btn-link" onClick={() => setSelectedId(c.id)}>
+                        <button type="button" className="btn-link" onClick={() => openReview(c.id)}>
                           {tab === 'PENDING' ? 'Review' : 'Detail'}
                         </button>
                       </td>
@@ -349,7 +355,9 @@ export function AdminReviewsPage() {
               </tbody>
             </table>
           </div>
-          {selected && <ReviewPanel key={selected.id} id={selected.id} />}
+          <div ref={panelRef} className="scroll-mt-4">
+            {selected && <ReviewPanel key={selected.id} id={selected.id} />}
+          </div>
         </>
       )}
     </div>
