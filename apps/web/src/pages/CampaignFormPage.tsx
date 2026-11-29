@@ -64,14 +64,14 @@ export function CampaignFormPage() {
         key={id ?? 'new'}
         id={id}
         onCreated={(newId) => navigate(`/campaigns/${newId}/edit`, { replace: true })}
-        onSubmitted={() => navigate(`/campaigns/${id}`)}
+        onSubmitted={(campaignId) => navigate(`/campaigns/${campaignId}`)}
       />
     </div>
   );
 }
 
 /** Form "Buat / Edit Kampanye" (dipakai halaman form dan Ruang Mahasiswa). */
-export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; onCreated?: (id: string) => void; onSubmitted?: () => void }) {
+export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; onCreated?: (id: string) => void; onSubmitted?: (id: string) => void }) {
   const qc = useQueryClient();
   const existing = useQuery({ queryKey: ['campaign', id], queryFn: () => get<CampaignDetail>(`/campaigns/${id}`), enabled: !!id });
   const [form, setForm] = useState<Form>({ title: '', description: '', sdgCategory: '', targetAmount: 5_000_000, deadline: defaultDeadline() });
@@ -87,22 +87,34 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
     if (c) setForm({ title: c.title, description: c.description, sdgCategory: c.sdgCategory, targetAmount: c.targetAmount, deadline: toDateInput(c.deadline) });
   }, [existing.data]);
 
-  const save = useMutation({
-    mutationFn: async (data: Form) => {
-      // Deadline = akhir hari yang dipilih (WIB tidak relevan untuk demo, simpan sebagai ISO).
-      const body = { ...data, deadline: new Date(`${data.deadline}T23:59:59`).toISOString() };
-      if (id) return patch<CampaignDetail>(`/campaigns/${id}`, body);
-      const created = await post<CampaignDetail>('/campaigns', body);
-      // Kampanye baru: PDF yang sudah dipilih langsung diunggah setelah draft dibuat.
-      if (file) {
-        try {
-          await uploadProposal(created.id, file);
-        } catch {
-          // Draft tetap tersimpan; form edit akan menampilkan proposal belum ada sehingga bisa diunggah ulang.
-        }
+  // Id draft yang baru dibuat di form ini (sebelum parent sempat berpindah ke mode edit), agar
+  // percobaan ulang setelah upload/submit gagal memperbarui draft yang sama, bukan membuat duplikat.
+  const [createdId, setCreatedId] = useState<string>();
+
+  /**
+   * Simpan draft (buat/perbarui) lalu unggah PDF yang sudah dipilih. `strictUpload`: gagal unggah
+   * dianggap error (dipakai saat kirim review); tanpa itu draft tetap tersimpan walau unggah gagal.
+   */
+  const persistDraft = async (data: Form, strictUpload: boolean) => {
+    // Deadline = akhir hari yang dipilih (WIB tidak relevan untuk demo, simpan sebagai ISO).
+    const body = { ...data, deadline: new Date(`${data.deadline}T23:59:59`).toISOString() };
+    const targetId = id ?? createdId;
+    const campaign = targetId ? await patch<CampaignDetail>(`/campaigns/${targetId}`, body) : await post<CampaignDetail>('/campaigns', body);
+    if (!targetId) setCreatedId(campaign.id);
+    if (file && (!id || strictUpload)) {
+      try {
+        await uploadProposal(campaign.id, file);
+        setFile(null);
+      } catch (e) {
+        if (strictUpload) throw e;
+        // Draft tetap tersimpan; form edit menampilkan proposal belum ada sehingga bisa diunggah ulang.
       }
-      return created;
-    },
+    }
+    return campaign;
+  };
+
+  const save = useMutation({
+    mutationFn: (data: Form) => persistDraft(data, false),
     onSettled: () => setProgress(null),
     onSuccess: (c) => {
       void qc.invalidateQueries();
@@ -127,11 +139,18 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
       void qc.invalidateQueries({ queryKey: ['campaign', id] });
     },
   });
+  // Kirim review = simpan perubahan + unggah PDF terpilih + submit, dalam satu klik.
   const submit = useMutation({
-    mutationFn: () => post(`/campaigns/${id}/submit`),
-    onSuccess: () => {
+    mutationFn: async (data: Form) => {
+      const campaign = await persistDraft(data, true);
+      await post(`/campaigns/${campaign.id}/submit`);
+      return campaign;
+    },
+    onSettled: () => setProgress(null),
+    onSuccess: (c) => {
       void qc.invalidateQueries();
-      onSubmitted?.();
+      if (!id) onCreated?.(c.id);
+      onSubmitted?.(c.id);
     },
   });
 
@@ -144,33 +163,37 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
     setSaved(false);
   };
 
-  const onSave = (e: React.FormEvent) => {
-    e.preventDefault();
+  const doc = c?.documents[0];
+
+  /** Validasi form (+ file terpilih). `needProposal`: proposal wajib ada (sudah terunggah atau dipilih). */
+  const validate = (needProposal: boolean): Form | null => {
     const parsed = schema.safeParse(form);
     if (!parsed.success) {
       setErrors(Object.fromEntries(parsed.error.issues.map((i) => [i.path[0], i.message])));
-      return;
+      return null;
     }
     // Deadline yang tidak diubah saat edit tetap boleh disimpan walau sudah < H+2.
     const unchanged = c && form.deadline === toDateInput(c.deadline);
     if (!unchanged && form.deadline < minDeadline()) {
       setErrors({ deadline: `Deadline minimal ${LIMITS.DEADLINE_MIN_DAYS} hari dari hari ini` });
-      return;
-    }
-    if (!id && file) {
-      const fileError = proposalProblem(file, filesConfig.maxBytes);
-      if (fileError) {
-        setErrors({});
-        setFileError(fileError);
-        return;
-      }
+      return null;
     }
     setErrors({});
-    setFileError(null);
-    save.mutate(parsed.data);
+    const problem = file ? proposalProblem(file, filesConfig.maxBytes) : needProposal && !doc ? 'Pilih proposal PDF sebelum mengirim untuk review.' : null;
+    setFileError(problem);
+    return problem ? null : parsed.data;
   };
 
-  const doc = c?.documents[0];
+  const onSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const data = validate(false);
+    if (data) save.mutate(data);
+  };
+  const onSubmitReview = () => {
+    const data = validate(true);
+    if (data) submit.mutate(data);
+  };
+  const busy = save.isPending || submit.isPending || upload.isPending;
   return (
     <div className="space-y-3">
       {c?.status === 'REJECTED' && <InfoNote tone="amber">Ditolak: {c.rejectionReason}</InfoNote>}
@@ -257,9 +280,12 @@ export function CampaignFormCard({ id, onCreated, onSubmitted }: { id?: string; 
         {saved && !save.isPending && <SuccessBox>Tersimpan sebagai draft.</SuccessBox>}
         {!locked && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary font-normal" disabled={save.isPending}>{save.isPending ? (progress !== null ? `Mengunggah… ${progress}%` : 'Menyimpan…') : 'Simpan draft'}</button>
-            <button type="button" className="btn-primary font-normal" disabled={!id || !doc || submit.isPending} onClick={() => submit.mutate()}>
-              <Send size={14} /> {c?.status === 'REJECTED' ? 'Ajukan ulang' : 'Kirim untuk review admin'}
+            <button className="btn-secondary font-normal" disabled={busy}>{save.isPending ? (progress !== null ? `Mengunggah… ${progress}%` : 'Menyimpan…') : 'Simpan draft'}</button>
+            <button type="button" className="btn-primary font-normal" disabled={busy} onClick={onSubmitReview}>
+              <Send size={14} />{' '}
+              {submit.isPending
+                ? progress !== null ? `Mengunggah… ${progress}%` : 'Mengirim…'
+                : c?.status === 'REJECTED' ? 'Ajukan ulang' : 'Kirim untuk review admin'}
             </button>
           </div>
         )}
