@@ -131,7 +131,7 @@ FundChain_Complete_Planning_Docs   dokumen perencanaan (PRD, API spec, dll.)
 | PostgreSQL          | PostgreSQL di Supabase (Prisma, pooler + direct URL)                      | Sesuai rencana deploy; RLS aktif di semua tabel     |
 | Redis + BullMQ      | Tabel `blockchain_transactions` sebagai antrean (outbox) + worker polling | Tanpa Redis; retry/backoff/FAILED tetap sesuai spec |
 | Microsoft SSO       | Persona switcher (`DEMO_MODE`)                                            | Permintaan: tanpa login                             |
-| Midtrans            | `mock` (default) + adapter `sakurupiah` (QRIS, belum diuji ke sandbox) + `pakasir` (deprecated) | Keputusan tim; detail di [D-002](docs/DECISIONS.md#d-002--payment-gateway-pakasir--sakurupiah-bfd-107--bfd-111) |
+| Midtrans            | `mock` di production (demo, D-018); adapter `sakurupiah` & `pakasir` disimpan, tidak dipakai | Demo tidak butuh uang sungguhan; detail di [D-018](docs/DECISIONS.md) (menggantikan D-002) |
 | Worker app terpisah | Worker di dalam proses API                                                | Satu perintah untuk jalan                           |
 | Refund (BFD-75)     | Manual oleh admin (wajib alasan), hanya donasi PAID di campaign FROZEN; status REFUNDED + audit, hash & catatan on-chain tidak diubah; uang dikembalikan di luar sistem | Bukti on-chain permanen; Pakasir tidak punya API refund. Detail di [D-001](docs/DECISIONS.md#d-001--kebijakan-refund-donasi-bfd-75) |
 | RLS (BFD-23)        | RLS deny-all di semua tabel tanpa policy; akses hanya lewat Prisma (role owner), kontrol akses di service; dijaga `rls.test.ts` | Tidak ada akses Supabase/PostgREST dari browser. Ditinjau ulang kalau itu berubah. Detail di [D-003](docs/DECISIONS.md#d-003--rls-deny-all-tetap-dipakai-bfd-23) |
@@ -147,9 +147,9 @@ Log keputusan lengkap: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 Salin `apps/api/.env.example` → `apps/api/.env` (file ini tidak di-commit). Variabel penting:
 
-- `PAYMENT_PROVIDER=mock|sakurupiah|pakasir`. Sakurupiah: `SAKURUPIAH_API_ID`, `SAKURUPIAH_API_KEY`, `SAKURUPIAH_SANDBOX`, `SAKURUPIAH_CALLBACK_URL`, `SAKURUPIAH_PHONE` (lihat `apps/api/.env.example` dan D-011). Webhook diarahkan ke `POST /api/v1/webhooks/payment`.
+- `PAYMENT_PROVIDER=mock|sakurupiah|pakasir`. **Production/demo memakai `mock`** ([D-018](docs/DECISIONS.md)); adapter lain disimpan untuk kebutuhan uang sungguhan. Sakurupiah: `SAKURUPIAH_API_ID`, `SAKURUPIAH_API_KEY`, `SAKURUPIAH_SANDBOX`, `SAKURUPIAH_CALLBACK_URL`, `SAKURUPIAH_PHONE` (lihat `apps/api/.env.example` dan D-011). Webhook diarahkan ke `POST /api/v1/webhooks/payment`.
 - `BLOCKCHAIN_NETWORK`, `BLOCKCHAIN_RPC_URL`, `CHAIN_ID`, `CONTRACT_ADDRESS`, `RELAYER_PRIVATE_KEY`, `BLOCKCHAIN_CONFIRMATIONS`.
-- `DEMO_MODE`, `ENABLE_DEV_TOOLS`: **matikan di produksi.**
+- `DEMO_MODE`: **matikan di produksi.** `ENABLE_DEV_TOOLS=true` di production demo supaya tombol simulasi pembayaran muncul (D-018); wajib bersama `MOCK_WEBHOOK_SECRET` acak.
 
 ### Pindah ke Sepolia
 
@@ -189,11 +189,8 @@ Live: **https://fundchain-web.vercel.app** (web) · **https://fundchain-api.verc
 
 > [!IMPORTANT]
 > **Catatan rilis — baca sebelum mengaktifkan fitur baru di production:**
-> - **Pembayaran Sakurupiah (D-011)** sudah ada di kode, tetapi **baru berjalan setelah env Vercel `fundchain-api` diisi:**
->   `PAYMENT_PROVIDER=sakurupiah`, `SAKURUPIAH_API_ID`, `SAKURUPIAH_API_KEY`, `SAKURUPIAH_CALLBACK_URL`,
->   `SAKURUPIAH_PHONE`, `SAKURUPIAH_FEE_BY`, dan `SAKURUPIAH_SANDBOX=false` untuk transaksi sungguhan, lalu redeploy.
->   Selama `PAYMENT_PROVIDER` belum diganti, pembayaran tetap memakai provider lama.
->   Jangan ganti `SAKURUPIAH_FEE_BY` saat masih ada donasi PENDING (bisa memicu nominal tidak cocok, D-016).
+> - **Pembayaran memakai gateway simulasi (`mock`, D-018).** Sakurupiah (D-011) tidak dipasang. Production `fundchain-api`
+>   butuh `ENABLE_DEV_TOOLS=true` (tombol "Simulasikan pembayaran") dan `MOCK_WEBHOOK_SECRET` acak.
 > - **Mitra CSR (D-012) wajib migrasi dulu.** Vercel **tidak** menjalankan migrasi. Sebelum commit CSR di-push:
 >   backup database, lalu dari `apps/api` jalankan
 >   `node --env-file=.env node_modules/prisma/build/index.js migrate deploy`.
