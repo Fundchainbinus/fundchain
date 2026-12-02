@@ -53,7 +53,7 @@ masalah integritas atau laporan penyalahgunaan.
 
 ## D-002 — Payment gateway: Pakasir → Sakurupiah (BFD-107 – BFD-111)
 
-**Status:** diterima, implementasi berjalan.
+**Status:** diterima, implementasi berjalan; **digantikan oleh D-018** (demo memakai `mock`).
 
 ### Konteks
 
@@ -302,7 +302,7 @@ diisi pembuat campaign. Product owner meminta pencairan dibatasi per 20% dana te
 
 ## D-011 — Adapter Sakurupiah (BFD-108 – BFD-110, melanjutkan D-002)
 
-**Status:** diterima, **belum diuji ke sandbox** · **Kode:** `apps/api/src/modules/payments/adapters/sakurupiah.adapter.ts`,
+**Status:** diterima, **belum diuji ke sandbox**; tidak dipasang di production (D-018) · **Kode:** `apps/api/src/modules/payments/adapters/sakurupiah.adapter.ts`,
 test `apps/api/src/sakurupiah.test.ts`. Sumber: https://sakurupiah.id/developers/api-dokumentasi (dibaca 26 Nov 2026).
 
 ### Keputusan
@@ -534,3 +534,40 @@ Pemicu lain tetap ada sebagai cadangan: `cron-tick.yml` (GitHub, tidak tepat wak
 
 _Diisi setelah ≥ 24 jam: jarak antar-tick maksimum, p95 `last_tick_ms`, hasil uji alarm._
 
+
+---
+
+## D-018 — Demo memakai gateway pembayaran simulasi (`mock`), Sakurupiah tidak dipasang (BFD-107 – BFD-111)
+
+**Status:** diterima (2 Des 2026) · **Menggantikan:** D-002 dan bagian "Perlu dicek manusia sebelum production" di D-011 ·
+**Kode:** `apps/api/src/modules/payments/adapters/mock.adapter.ts`, `POST /api/v1/dev/payments/:donationId/simulate`,
+tombol simulasi di `CampaignDetailPage.tsx` dan `PaymentPage.tsx`
+
+### Konteks
+
+FundChain dipakai sebagai demo/prototipe, bukan layanan penggalangan dana sungguhan. Sakurupiah butuh akun merchant
+dan KYC (BFD-107), uji sandbox (BFD-111), dan keputusan fee. Semua itu untuk menerima uang sungguhan, yang tidak
+dibutuhkan demo. Production sudah berjalan dengan `PAYMENT_PROVIDER=mock`.
+
+### Keputusan
+
+1. Production tetap `PAYMENT_PROVIDER=mock`. Integrasi Sakurupiah sungguhan **tidak** dipasang; BFD-107 – BFD-111 ditutup
+   sebagai dibatalkan.
+2. Donatur menyelesaikan pembayaran lewat tombol **Simulasikan pembayaran berhasil** / **Simulasi bayar berhasil**.
+   Tombol hanya muncul bila `ENABLE_DEV_TOOLS=true` **dan** provider `mock`, sehingga env production `fundchain-api`
+   perlu `ENABLE_DEV_TOOLS=true`.
+3. Simulasi melewati jalur yang sama dengan gateway asli: webhook ditandatangani HMAC-SHA256 (`MOCK_WEBHOOK_SECRET`),
+   lalu idempotency, validasi nominal (BR-DON-002), status PAID, dan notarisasi ke blockchain. Yang disimulasikan hanya
+   perpindahan uang; bukti on-chain tetap sungguhan.
+4. Kode adapter Sakurupiah (D-011) dan Pakasir tetap di repo, tidak dipakai. Bila suatu saat butuh uang sungguhan,
+   cukup isi env sesuai D-011 dan ganti `PAYMENT_PROVIDER`.
+
+### Konsekuensi & risiko
+
+- Tidak ada uang sungguhan yang masuk; nominal donasi dan dana terkumpul adalah angka simulasi. Disampaikan saat demo.
+- Setiap user yang login bisa menandai donasinya sendiri sebagai lunas (endpoint simulasi hanya mengizinkan donor
+  donasi itu atau ADMIN). Dapat diterima untuk demo; bersihkan data uji sebelum presentasi (BFD-124).
+- `MOCK_WEBHOOK_SECRET` di production wajib nilai acak. Dengan default publik (`dev-mock-webhook-secret`) siapa pun bisa
+  memalsukan webhook langsung ke `/webhooks/payment` (peringatan BFD-25 sudah muncul di log bila kosong).
+- `DEMO_MODE` (login demo tanpa Google) tetap mati di production; tidak terkait keputusan ini.
+- Refund tetap manual sesuai D-001 (tidak ada uang sungguhan untuk dikembalikan).
