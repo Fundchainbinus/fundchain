@@ -42,6 +42,7 @@ const DISBURSEMENT: Record<DisbursementStatus, [string, keyof typeof tone]> = {
   APPROVED: ['Approved', 'gray'],
   REJECTED: ['Rejected', 'red'],
   PAID: ['Paid', 'green'],
+  CANCELLED: ['Cancelled', 'amber'],
 };
 
 // Di tabel Figma status tampil sebagai teks berwarna, bukan pil.

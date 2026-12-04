@@ -166,6 +166,77 @@ describe('DisbursementsService.decide', () => {
     expect(disbursement.updateMany).toHaveBeenCalledTimes(1);
     expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
   });
+
+  it('BFD-125: admin membatalkan pencairan APPROVED di kampanye FROZEN → CANCELLED + alasan + audit log', async () => {
+    const row = {
+      id: 'd-2',
+      campaignId: 'camp-frozen',
+      amount: 200_000,
+      status: 'APPROVED',
+      rejectionReason: null as string | null,
+      campaign: { status: 'FROZEN' },
+    };
+    const disbursement = {
+      findUnique: vi.fn(async () => ({ ...row })),
+      findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        if (row.status !== where.status) return { count: 0 };
+        row.status = data.status;
+        if (data.rejectionReason !== undefined) row.rejectionReason = data.rejectionReason;
+        return { count: 1 };
+      }),
+    };
+    const prisma = fakePrisma({ disbursement });
+    const service = new DisbursementsService(prisma, new AuditService(prisma), {} as StorageService);
+
+    const res = await service.decide('d-2', 'CANCEL', admin, '  Kampanye dibekukan karena tamper  ', '1.2.3.4');
+    expect(res).toMatchObject({ status: 'CANCELLED', rejectionReason: 'Kampanye dibekukan karena tamper' });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: admin.id,
+        action: 'DISBURSEMENT_CANCELLED',
+        entityType: 'Campaign',
+        entityId: 'camp-frozen',
+        ipAddress: '1.2.3.4',
+      }),
+    });
+  });
+
+  it('BFD-125: batal tanpa alasan / alasan terlalu pendek ditolak 400 VALIDATION_ERROR', async () => {
+    const prisma = fakePrisma({ disbursement: { findUnique: vi.fn() } });
+    const service = new DisbursementsService(prisma, new AuditService(prisma), {} as StorageService);
+    await expect(service.decide('d-2', 'CANCEL', admin, 'pendek', null)).rejects.toThrowError(
+      code('VALIDATION_ERROR', 400),
+    );
+    await expect(service.decide('d-2', 'CANCEL', admin, '         ', null)).rejects.toThrowError(
+      code('VALIDATION_ERROR', 400),
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('BFD-125: batal di kampanye non-FROZEN (ACTIVE) ditolak 409 DISBURSEMENT_CAMPAIGN_NOT_FROZEN', async () => {
+    const row = { id: 'd-3', campaignId: 'camp-active', amount: 100_000, status: 'APPROVED', campaign: { status: 'ACTIVE' } };
+    const prisma = fakePrisma({ disbursement: { findUnique: vi.fn(async () => row), updateMany: vi.fn() } });
+    const service = new DisbursementsService(prisma, new AuditService(prisma), {} as StorageService);
+    await expect(service.decide('d-3', 'CANCEL', admin, 'Alasan pembatalan yang cukup panjang', null)).rejects.toThrowError(
+      code('DISBURSEMENT_CAMPAIGN_NOT_FROZEN', 409),
+    );
+    expect(prisma.disbursement.updateMany).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['REQUESTED', 'PAID', 'REJECTED', 'CANCELLED'])(
+    'BFD-125: batal pencairan berstatus %s di kampanye FROZEN ditolak 409 DISBURSEMENT_INVALID_STATUS',
+    async (status) => {
+      const row = { id: 'd-4', campaignId: 'camp-frozen', amount: 100_000, status, campaign: { status: 'FROZEN' } };
+      const prisma = fakePrisma({ disbursement: { findUnique: vi.fn(async () => row), updateMany: vi.fn() } });
+      const service = new DisbursementsService(prisma, new AuditService(prisma), {} as StorageService);
+      await expect(service.decide('d-4', 'CANCEL', admin, 'Alasan pembatalan yang cukup panjang', null)).rejects.toThrowError(
+        code('DISBURSEMENT_INVALID_STATUS', 409),
+      );
+      expect(prisma.disbursement.updateMany).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('DonationsService.create — race Idempotency-Key (BFD-17/46)', () => {

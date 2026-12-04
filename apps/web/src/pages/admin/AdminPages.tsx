@@ -555,18 +555,24 @@ export function AdminDisbursementsPage() {
   const [reason, setReason] = useState('');
   const [proofError, setProofError] = useState<string | null>(null);
   // Snapshot judul & nominal saat dialog dibuka; `selected` bisa bergeser setelah data dimuat ulang.
-  const [confirm, setConfirm] = useState<{ id: string; action: 'approve' | 'mark-paid'; title: string; amount: number; requester: string } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    id: string;
+    action: 'approve' | 'mark-paid' | 'cancel';
+    title: string;
+    amount: number;
+    requester: string;
+  } | null>(null);
   const q = useQuery({ queryKey: ['admin', 'disbursements'], queryFn: () => get<AdminDisbursement[]>('/admin/disbursements') });
   const act = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' | 'mark-paid' }) =>
-      post(`/admin/disbursements/${id}/${action}`, action === 'reject' ? { reason: reason.trim() } : undefined),
+    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'reject' | 'mark-paid' | 'cancel' }) =>
+      post(`/admin/disbursements/${id}/${action}`, action === 'reject' || action === 'cancel' ? { reason: reason.trim() } : undefined),
     onSuccess: () => {
       setReason('');
       setConfirm(null);
       void qc.invalidateQueries();
     },
   });
-  const askConfirm = (d: AdminDisbursement, action: 'approve' | 'mark-paid') => {
+  const askConfirm = (d: AdminDisbursement, action: 'approve' | 'mark-paid' | 'cancel') => {
     act.reset();
     setConfirm({ id: d.id, action, title: d.campaign.title, amount: d.amount, requester: d.requester.name });
   };
@@ -586,7 +592,7 @@ export function AdminDisbursementsPage() {
       <FilterTabs
         value={status}
         onChange={(v) => { setStatus(v); setSelectedId(null); setReason(''); }}
-        items={(['REQUESTED', 'APPROVED', 'PAID', 'REJECTED'] as const).map((s) => ({
+        items={(['REQUESTED', 'APPROVED', 'PAID', 'REJECTED', 'CANCELLED'] as const).map((s) => ({
           value: s,
           label: s[0] + s.slice(1).toLowerCase(),
           count: count(all, (d) => d.status === s),
@@ -628,7 +634,13 @@ export function AdminDisbursementsPage() {
                         <>
                           {' · '}
                           <button type="button" className="btn-link" onClick={() => setSelectedId(d.id)}>
-                            {d.campaign.status === 'FROZEN' ? 'Terkunci (Frozen)' : d.status === 'REQUESTED' ? 'Review' : 'Tandai paid'}
+                            {d.campaign.status === 'FROZEN'
+                              ? d.status === 'APPROVED'
+                                ? 'Batalkan (Frozen)'
+                                : 'Terkunci (Frozen)'
+                              : d.status === 'REQUESTED'
+                                ? 'Review'
+                                : 'Tandai paid'}
                           </button>
                         </>
                       )}
@@ -648,18 +660,26 @@ export function AdminDisbursementsPage() {
                 <p className="mt-1 text-xs text-slate-500">
                   Diajukan {selected.requester.name} · {dateTime(selected.requestedAt)} · saldo kampanye {rupiah(selected.campaign.currentAmount)}
                 </p>
-                {selected.status === 'REQUESTED' && (
+                {(selected.status === 'REQUESTED' || (selected.status === 'APPROVED' && selectedFrozen)) && (
                   <div className="mt-3">
-                    <label className="label" htmlFor="disb-reason">Alasan penolakan *</label>
+                    <label className="label" htmlFor="disb-reason">
+                      {selected.status === 'APPROVED' ? 'Alasan pembatalan *' : 'Alasan penolakan *'}
+                    </label>
                     <input
-              id="disb-reason"
-              className="input"
-                      placeholder="Contoh: Bukti milestone belum menunjukkan jumlah buku yang dibeli."
+                      id="disb-reason"
+                      className="input"
+                      placeholder={
+                        selected.status === 'APPROVED'
+                          ? 'Contoh: Kampanye dibekukan karena anomali integritas, pencairan dibatalkan.'
+                          : 'Contoh: Bukti milestone belum menunjukkan jumlah buku yang dibeli.'
+                      }
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <p className="mt-1 text-xs text-slate-500">
-                      Wajib untuk penolakan (min. {LIMITS.REASON_MIN} karakter). Kampanye Frozen tidak dapat dicairkan.
+                      {selected.status === 'APPROVED'
+                        ? `Wajib untuk pembatalan pencairan APPROVED di kampanye Frozen (min. ${LIMITS.REASON_MIN} karakter). Tahap yang dibatalkan tidak dihitung sebagai milestone.`
+                        : `Wajib untuk penolakan (min. ${LIMITS.REASON_MIN} karakter). Kampanye Frozen tidak dapat dicairkan.`}
                     </p>
                   </div>
                 )}
@@ -682,21 +702,33 @@ export function AdminDisbursementsPage() {
                     </button>
                   </div>
                 ) : (
-                  <button className="btn-primary btn-sm" disabled={act.isPending || selectedFrozen} onClick={() => askConfirm(selected, 'mark-paid')}>
-                    Tandai transfer dibayar
-                  </button>
+                  <>
+                    <button className="btn-primary btn-sm" disabled={act.isPending || selectedFrozen} onClick={() => askConfirm(selected, 'mark-paid')}>
+                      Tandai transfer dibayar
+                    </button>
+                    {selectedFrozen && (
+                      <button
+                        className="btn-secondary btn-sm text-red-600 hover:bg-red-50"
+                        disabled={act.isPending || reason.trim().length < LIMITS.REASON_MIN}
+                        onClick={() => askConfirm(selected, 'cancel')}
+                      >
+                        Batalkan pencairan
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
               {selectedFrozen && (
                 <div className="md:col-span-2">
                   <InfoNote tone="amber">
-                    Kampanye ini Frozen karena masalah integritas. Persetujuan dan pembayaran terkunci sampai kampanye di-unfreeze
-                    — jangan transfer dana di luar aplikasi.
+                    {selected.status === 'APPROVED'
+                      ? 'Kampanye ini Frozen karena masalah integritas. Pembayaran terkunci — Anda dapat membatalkan pencairan APPROVED ini (dengan alasan wajib) agar dana kembali terbuka dan tahap batal tidak dihitung.'
+                      : 'Kampanye ini Frozen karena masalah integritas. Persetujuan dan pembayaran terkunci sampai kampanye di-unfreeze — jangan transfer dana di luar aplikasi.'}
                   </InfoNote>
                 </div>
               )}
               <p className="text-xs text-slate-500 md:col-span-2">
-                Mark paid mencatat transfer dana di luar blockchain. Riwayat mahasiswa menampilkan Requested → Approved → Paid, atau Rejected beserta alasannya.
+                Mark paid mencatat transfer dana di luar blockchain. Riwayat mahasiswa menampilkan Requested → Approved → Paid, atau Rejected / Cancelled beserta alasannya.
               </p>
             </div>
           )}
@@ -704,8 +736,20 @@ export function AdminDisbursementsPage() {
       )}
       <ConfirmDialog
         open={!!confirm}
-        title={confirm?.action === 'mark-paid' ? 'Tandai transfer dibayar?' : 'Setujui pencairan?'}
-        confirmLabel={confirm?.action === 'mark-paid' ? 'Ya, tandai dibayar' : 'Ya, setujui'}
+        title={
+          confirm?.action === 'mark-paid'
+            ? 'Tandai transfer dibayar?'
+            : confirm?.action === 'cancel'
+              ? 'Batalkan pencairan APPROVED?'
+              : 'Setujui pencairan?'
+        }
+        confirmLabel={
+          confirm?.action === 'mark-paid'
+            ? 'Ya, tandai dibayar'
+            : confirm?.action === 'cancel'
+              ? 'Ya, batalkan pencairan'
+              : 'Ya, setujui'
+        }
         pending={act.isPending}
         error={act.error}
         onCancel={() => {
@@ -718,6 +762,12 @@ export function AdminDisbursementsPage() {
           <>
             Pastikan transfer <b className="text-ink">{rupiah(confirm.amount)}</b> untuk kampanye <b className="text-ink">{confirm.title}</b> (
             {confirm.requester}) sudah benar-benar dikirim. Status menjadi Paid dan tidak dapat dibatalkan.
+          </>
+        ) : confirm?.action === 'cancel' ? (
+          <>
+            Pencairan APPROVED sebesar <b className="text-ink">{rupiah(confirm.amount)}</b> untuk kampanye Frozen{' '}
+            <b className="text-ink">{confirm.title}</b> ({confirm.requester}) akan dibatalkan. Dana yang dikunci akan dilepas, aksi dicatat di
+            audit log, dan tahap ini tidak dihitung sebagai milestone.
           </>
         ) : confirm ? (
           <>

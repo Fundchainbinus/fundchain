@@ -142,7 +142,7 @@ export interface PointsSummary {
   rule: string;
 }
 
-/** Respons GET /campaigns/:id/milestones (buildMilestones di BE). REJECTED tidak termasuk. */
+/** Respons GET /campaigns/:id/milestones (buildMilestones di BE). REJECTED & CANCELLED tidak termasuk. */
 export interface MilestoneStep {
   step: number;
   /** Persen kumulatif dana terkumpul yang terbuka sampai tahap ini (20/40/60/80/100). */
@@ -150,7 +150,7 @@ export interface MilestoneStep {
   id: string;
   description: string;
   amount: number;
-  status: Exclude<DisbursementStatus, 'REJECTED'>;
+  status: Exclude<DisbursementStatus, 'REJECTED' | 'CANCELLED'>;
   requestedAt: string;
   approvedAt: string | null;
   paidAt: string | null;

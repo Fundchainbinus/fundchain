@@ -212,6 +212,7 @@ const ACTION_LABEL: Record<string, string> = {
   DISBURSEMENT_REQUESTED: 'Pencairan diajukan',
   DISBURSEMENT_APPROVED: 'Pencairan disetujui',
   DISBURSEMENT_REJECTED: 'Pencairan ditolak',
+  DISBURSEMENT_CANCELLED: 'Pencairan dibatalkan',
   DISBURSEMENT_PAID: 'Dana dicairkan',
 };
 

@@ -141,11 +141,11 @@ describe('Pencairan per campaign (BUG-012 / #30)', () => {
     expect(q.select.proofKey).toBeUndefined();
   });
 
-  it('milestones dibatasi dan tidak memuat pengajuan yang ditolak', async () => {
+  it('milestones dibatasi dan tidak memuat pengajuan yang ditolak atau dibatalkan', async () => {
     const { prisma, service } = disbSetup();
     await service.milestones('c-1');
     const q = prisma.disbursement.findMany.mock.calls[0][0];
     expect(q.take).toBe(DISBURSEMENT_LIST_MAX);
-    expect(q.where.status).toEqual({ not: 'REJECTED' });
+    expect(q.where.status).toEqual({ notIn: ['REJECTED', 'CANCELLED'] });
   });
 });
