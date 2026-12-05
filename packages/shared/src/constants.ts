@@ -27,7 +27,7 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const BLOCKCHAIN_STATUSES = ['QUEUED', 'SUBMITTED', 'CONFIRMED', 'FAILED', 'RETRYING'] as const;
 export type BlockchainStatus = (typeof BLOCKCHAIN_STATUSES)[number];
 
-export const DISBURSEMENT_STATUSES = ['REQUESTED', 'APPROVED', 'REJECTED', 'PAID'] as const;
+export const DISBURSEMENT_STATUSES = ['REQUESTED', 'APPROVED', 'REJECTED', 'PAID', 'CANCELLED'] as const;
 export type DisbursementStatus = (typeof DISBURSEMENT_STATUSES)[number];
 
 export const REVIEW_DECISIONS = ['APPROVE', 'REJECT'] as const;

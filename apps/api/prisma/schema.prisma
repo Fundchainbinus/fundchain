@@ -192,7 +192,7 @@ model Disbursement {
   proofKey        String    @map("proof_key")
   proofName       String    @map("proof_name")
   proofType       String    @map("proof_type")
-  status          String    @default("REQUESTED") // REQUESTED | APPROVED | REJECTED | PAID
+  status          String    @default("REQUESTED") // REQUESTED | APPROVED | REJECTED | PAID | CANCELLED
   adminId         String?   @map("admin_id")
   rejectionReason String?   @map("rejection_reason")
   requestedAt     DateTime  @default(now()) @map("requested_at")

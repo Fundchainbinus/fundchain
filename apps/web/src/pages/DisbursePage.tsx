@@ -58,7 +58,7 @@ export function DisburseFormCard({ campaigns, initialId }: { campaigns: Campaign
       {!frozen && tranche && tranche.amount <= 0 && (
         <InfoNote>Belum ada dana untuk tahap {tranche.step}: {tranche.percent}% dana terkumpul sudah dicairkan atau diajukan.</InfoNote>
       )}
-      <InfoNote>Dana dicairkan dalam 5 tahap: 20% → 40% → 60% → 80% → 100% dari dana terkumpul. Tahap berikutnya bisa diajukan setelah tahap sebelumnya dibayar atau ditolak.</InfoNote>
+      <InfoNote>Dana dicairkan dalam 5 tahap: 20% → 40% → 60% → 80% → 100% dari dana terkumpul. Tahap berikutnya bisa diajukan setelah tahap sebelumnya dibayar, ditolak, atau dibatalkan.</InfoNote>
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -130,7 +130,7 @@ export function DisbursementHistory({ campaigns }: { campaigns: CampaignRef[] })
         onChange={setTab}
         items={[
           { value: 'ALL', label: 'Semua', count: rows.length },
-          ...(['REQUESTED', 'APPROVED', 'PAID', 'REJECTED'] as const).map((s) => ({
+          ...(['REQUESTED', 'APPROVED', 'PAID', 'REJECTED', 'CANCELLED'] as const).map((s) => ({
             value: s,
             label: s[0] + s.slice(1).toLowerCase(),
             count: rows.filter((d) => d.status === s).length,
@@ -162,6 +162,7 @@ export function DisbursementHistory({ campaigns }: { campaigns: CampaignRef[] })
                     {d.status === 'APPROVED' && 'Menunggu transfer'}
                     {d.status === 'REQUESTED' && 'Menunggu review'}
                     {d.status === 'REJECTED' && `Ditolak: ${d.rejectionReason ?? '-'}`}
+                    {d.status === 'CANCELLED' && `Dibatalkan: ${d.rejectionReason ?? '-'}`}
                   </td>
                 </tr>
               ))}

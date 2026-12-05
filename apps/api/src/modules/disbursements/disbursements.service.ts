@@ -55,10 +55,10 @@ type MilestoneRow = {
   paidAt: Date | null;
 };
 
-/** Ringkasan milestone pencairan: urut waktu pengajuan, pengajuan yang ditolak tidak dihitung sebagai tahap. */
+/** Ringkasan milestone pencairan: urut waktu pengajuan, pengajuan yang ditolak/dibatalkan tidak dihitung sebagai tahap. */
 export function buildMilestones(rows: MilestoneRow[]) {
   const steps = rows
-    .filter((d) => d.status !== 'REJECTED')
+    .filter((d) => d.status !== 'REJECTED' && d.status !== 'CANCELLED')
     .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
     .map((d, i) => ({ step: i + 1, percent: DISBURSEMENT_TRANCHE_PERCENTS[i] ?? 100, ...d }));
   const completed = steps.filter((s) => s.status === 'PAID').length;
@@ -136,9 +136,9 @@ export class DisbursementsService {
   async milestones(campaignId: string) {
     const campaign = await this.prisma.campaign.findUnique({ where: { id: campaignId }, select: { id: true } });
     if (!campaign) throw new AppError('CAMPAIGN_NOT_FOUND', 'Campaign tidak ditemukan.');
-    // BUG-012 / #30: pengajuan ditolak tidak dihitung sebagai tahap → tidak perlu dimuat; tetap dibatasi.
+    // BUG-012 / #30 & BFD-125: pengajuan ditolak/dibatalkan tidak dihitung sebagai tahap → tidak perlu dimuat; tetap dibatasi.
     const rows = await this.prisma.disbursement.findMany({
-      where: { campaignId, status: { not: 'REJECTED' } },
+      where: { campaignId, status: { notIn: ['REJECTED', 'CANCELLED'] } },
       select: { id: true, description: true, amount: true, status: true, requestedAt: true, approvedAt: true, paidAt: true },
       orderBy: { requestedAt: 'asc' },
       take: DISBURSEMENT_LIST_MAX,
@@ -280,13 +280,18 @@ export class DisbursementsService {
 
   async decide(
     id: string,
-    action: 'APPROVE' | 'REJECT' | 'MARK_PAID',
+    action: 'APPROVE' | 'REJECT' | 'MARK_PAID' | 'CANCEL',
     admin: CurrentUserPayload,
     reason: string | null,
     ip: string | null,
   ) {
-    const from: DisbursementStatus = action === 'MARK_PAID' ? 'APPROVED' : 'REQUESTED';
-    const to: DisbursementStatus = action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : 'PAID';
+    const from: DisbursementStatus = action === 'MARK_PAID' || action === 'CANCEL' ? 'APPROVED' : 'REQUESTED';
+    const to: DisbursementStatus =
+      action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : action === 'CANCEL' ? 'CANCELLED' : 'PAID';
+    const trimmedReason = reason?.trim() ?? null;
+    if ((action === 'REJECT' || action === 'CANCEL') && (!trimmedReason || trimmedReason.length < LIMITS.REASON_MIN)) {
+      throw new AppError('VALIDATION_ERROR', `Alasan minimal ${LIMITS.REASON_MIN} karakter.`);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const d = await tx.disbursement.findUnique({ where: { id }, include: { campaign: true } });
@@ -294,8 +299,18 @@ export class DisbursementsService {
       if (d.status !== from) {
         throw new AppError('DISBURSEMENT_INVALID_STATUS', `Pengajuan berstatus ${d.status}, tidak bisa ${action}.`);
       }
-      // FROZEN mengunci approve & pembayaran (BR-DIS-004). Reject tetap boleh.
-      if (action !== 'REJECT') assertDisbursable(d.campaign.status);
+      if (action === 'CANCEL') {
+        // BFD-125: pembatalan pencairan APPROVED hanya boleh dilakukan saat kampanye FROZEN.
+        if (d.campaign.status !== 'FROZEN') {
+          throw new AppError(
+            'DISBURSEMENT_CAMPAIGN_NOT_FROZEN',
+            'Pembatalan pencairan APPROVED hanya diperbolehkan saat kampanye berstatus FROZEN.',
+          );
+        }
+      } else if (action !== 'REJECT') {
+        // FROZEN mengunci approve & pembayaran (BR-DIS-004). Reject tetap boleh.
+        assertDisbursable(d.campaign.status);
+      }
 
       const now = new Date();
       const { count } = await tx.disbursement.updateMany({
@@ -303,7 +318,7 @@ export class DisbursementsService {
         data: {
           status: to,
           adminId: admin.id,
-          rejectionReason: action === 'REJECT' ? reason : undefined,
+          rejectionReason: action === 'REJECT' || action === 'CANCEL' ? trimmedReason : undefined,
           approvedAt: action === 'APPROVE' ? now : undefined,
           paidAt: action === 'MARK_PAID' ? now : undefined,
         },
@@ -315,7 +330,7 @@ export class DisbursementsService {
           action: `DISBURSEMENT_${to}`,
           entityType: 'Campaign',
           entityId: d.campaignId,
-          metadata: { disbursementId: id, amount: d.amount, ...(reason ? { reason } : {}) },
+          metadata: { disbursementId: id, amount: d.amount, ...(trimmedReason ? { reason: trimmedReason } : {}) },
           ipAddress: ip,
         },
         tx,

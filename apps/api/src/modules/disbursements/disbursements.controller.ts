@@ -117,4 +117,17 @@ export class DisbursementsController {
   markPaid(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: CurrentUserPayload, @ClientIp() ip: string | null) {
     return this.disbursements.decide(id, 'MARK_PAID', admin, null, ip);
   }
+
+  /** BFD-125: batalkan pencairan APPROVED saat kampanye FROZEN (alasan wajib, audit log, tahap batal tidak dihitung). */
+  @Roles('ADMIN')
+  @Post('admin/disbursements/:id/cancel')
+  @HttpCode(200)
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+    @CurrentUser() admin: CurrentUserPayload,
+    @ClientIp() ip: string | null,
+  ) {
+    return this.disbursements.decide(id, 'CANCEL', admin, dto.reason, ip);
+  }
 }

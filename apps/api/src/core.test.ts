@@ -66,6 +66,16 @@ describe('milestone pencairan bertahap (BFD-97)', () => {
   it('boleh ajukan berikutnya kalau semua tahap selesai atau belum ada', () => {
     expect(buildMilestones([]).canRequestNext).toBe(true);
     expect(buildMilestones([row('a', 'PAID', 1), row('b', 'REJECTED', 2)]).canRequestNext).toBe(true);
+    expect(buildMilestones([row('a', 'PAID', 1), row('b', 'CANCELLED', 2)]).canRequestNext).toBe(true);
+  });
+
+  it('BFD-125: tahap CANCELLED tidak dihitung dalam progres milestone', () => {
+    const m = buildMilestones([row('a', 'PAID', 1), row('x', 'CANCELLED', 2), row('b', 'PAID', 3)]);
+    expect(m.steps.map((s) => [s.step, s.id])).toEqual([[1, 'a'], [2, 'b']]);
+    expect(m.completed).toBe(2);
+    expect(m.total).toBe(2);
+    expect(m.current).toBeNull();
+    expect(m.canRequestNext).toBe(true);
   });
 
   it('memberi persen kumulatif per tahap dan berhenti di tahap ke-5', () => {

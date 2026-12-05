@@ -146,7 +146,9 @@ export class CampaignsService {
 
     const sumBy = (s: string) => disbursed.find((d) => d.status === s)?._sum.amount ?? 0;
     const committed = sumBy('REQUESTED') + sumBy('APPROVED') + sumBy('PAID');
-    const takenSteps = disbursed.filter((d) => d.status !== 'REJECTED').reduce((n, d) => n + (d._count ?? 0), 0);
+    const takenSteps = disbursed
+      .filter((d) => d.status !== 'REJECTED' && d.status !== 'CANCELLED')
+      .reduce((n, d) => n + (d._count ?? 0), 0);
 
     return {
       ...campaign,
