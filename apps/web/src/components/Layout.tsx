@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Blocks, LogIn, LogOut, X } from 'lucide-react';
+import { Bell, Blocks, BookOpen, LogIn, LogOut, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { errorMessage, get, post } from '../lib/api';
@@ -9,6 +9,7 @@ import { AppSidebar } from './AppSidebar';
 import { BottomNav } from './BottomNav';
 import { useFocusTrap } from './ConfirmDialog';
 import { RoleCard } from './RoleCard';
+import { OnboardingGuide, hasSeenOnboarding, markOnboardingSeen } from './OnboardingGuide';
 import { Spinner } from './ui';
 import { useSession } from '../lib/session';
 
@@ -272,6 +273,19 @@ export function Layout() {
   const closeDrawer = () => setSidebarOpen(false);
   useFocusTrap(drawerRef, sidebarOpen && !docked, closeDrawer, undefined, menuButtonRef);
 
+  // BFD-139: panduan pengguna baru — muncul otomatis saat login pertama, bisa dilewati & dibuka ulang.
+  const [guideOpen, setGuideOpen] = useState(false);
+  useEffect(() => {
+    if (me && !hasSeenOnboarding(me.id)) {
+      setGuideOpen(true);
+    }
+  }, [me?.id]);
+  const closeGuide = () => {
+    if (me) markOnboardingSeen(me.id);
+    setGuideOpen(false);
+  };
+  const reopenGuide = () => setGuideOpen(true);
+
   const links = [
     { to: '/', label: 'FundChain', end: true },
     { to: '/csr', label: 'Mitra CSR' },
@@ -302,6 +316,18 @@ export function Layout() {
             <span className="hidden text-sm uppercase text-ink sm:inline">{inAdmin ? 'FundChain' : 'My Dashboard'}</span>
           </Link>
           <div className="ml-auto flex items-center gap-4">
+            {me && (
+              <button
+                type="button"
+                onClick={reopenGuide}
+                data-testid="onboarding-reopen"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-slate-50"
+                title="Buka panduan pengguna"
+              >
+                <BookOpen size={14} className="text-accent" aria-hidden />
+                <span className="hidden sm:inline">Panduan</span>
+              </button>
+            )}
             <LanguageToggle />
             <DecorativeBell />
             <GoogleAuthButton />
@@ -333,7 +359,18 @@ export function Layout() {
                   </button>
                 </div>
               )}
-              <AppSidebar inAdmin={inAdmin} onNavigate={docked ? undefined : closeDrawer} />
+              <AppSidebar
+                inAdmin={inAdmin}
+                onNavigate={docked ? undefined : closeDrawer}
+                onOpenGuide={
+                  me
+                    ? () => {
+                        if (!docked) closeDrawer();
+                        reopenGuide();
+                      }
+                    : undefined
+                }
+              />
             </aside>
           </>
         )}
@@ -367,6 +404,7 @@ export function Layout() {
         </div>
       </div>
       <BottomNav />
+      {me && <OnboardingGuide open={guideOpen} role={me.role} userName={me.name} onClose={closeGuide} />}
     </div>
   );
 }

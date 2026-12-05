@@ -1,4 +1,4 @@
-import { Award, Banknote, Building2, ClipboardCheck, House, LayoutDashboard, ScrollText, ShieldCheck, UserRound } from 'lucide-react';
+import { Award, Banknote, BookOpen, Building2, ClipboardCheck, House, LayoutDashboard, ScrollText, ShieldCheck, UserRound } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useMe } from '../lib/hooks';
 import { RoleCard } from './RoleCard';
@@ -16,7 +16,15 @@ const ADMIN_MENU = [
  * Sidebar biru BINUSMaya (Frame-1..5): kartu Role + menu. Di area admin berisi menu admin,
  * di area mahasiswa berisi menu FundChain. Dibuka/tutup lewat ikon grid di header.
  */
-export function AppSidebar({ inAdmin, onNavigate }: { inAdmin: boolean; onNavigate?: () => void }) {
+export function AppSidebar({
+  inAdmin,
+  onNavigate,
+  onOpenGuide,
+}: {
+  inAdmin: boolean;
+  onNavigate?: () => void;
+  onOpenGuide?: () => void;
+}) {
   const { me, isAdmin } = useMe();
   const menu = inAdmin
     ? ADMIN_MENU
@@ -57,6 +65,17 @@ export function AppSidebar({ inAdmin, onNavigate }: { inAdmin: boolean; onNaviga
           </NavLink>
         ))}
       </nav>
+      {onOpenGuide && (
+        <div className="mt-auto border-t border-white/15 p-3">
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+          >
+            <BookOpen size={18} aria-hidden /> Panduan Pengguna
+          </button>
+        </div>
+      )}
     </div>
   );
 }

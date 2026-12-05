@@ -132,13 +132,15 @@ export async function browserContextFor(browser: Browser, session: Session | nul
   if (session) {
     const host = new URL(WEB_URL).hostname;
     await ctx.addCookies([{ name: 'fc_session', value: session.token, domain: host, path: '/api', httpOnly: true, sameSite: 'Lax', secure: false }]);
-    await ctx.addInitScript(() => {
+    await ctx.addInitScript((userId: string) => {
       try {
         localStorage.setItem('fundchain-session', JSON.stringify({ state: { signedIn: true }, version: 0 }));
+        // BFD-139: tandai panduan sudah dilihat agar spec E2E lain tidak terhalang modal login pertama.
+        localStorage.setItem(`fundchain-onboarding-seen:${userId}`, '1');
       } catch {
         /* abaikan */
       }
-    });
+    }, session.user.id);
   }
   return ctx;
 }
