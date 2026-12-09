@@ -1,4 +1,4 @@
-import { Award, Banknote, BookOpen, Building2, ClipboardCheck, House, LayoutDashboard, ScrollText, ShieldCheck, UserRound } from 'lucide-react';
+import { Award, Banknote, HandHeart, BookOpen, Building2, ClipboardCheck, House, LayoutDashboard, ScrollText, ShieldCheck, UserRound } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useMe } from '../lib/hooks';
 import { RoleCard } from './RoleCard';
@@ -29,22 +29,22 @@ export function AppSidebar({
   const menu = inAdmin
     ? ADMIN_MENU
     : [
-        { to: '/', label: 'FundChain', icon: House, end: true, filled: false },
+        { to: '/', label: 'Beranda', icon: House, end: true, filled: true },
         { to: '/csr', label: 'Mitra CSR', icon: Building2, end: false, filled: false },
         ...(me
           ? [
-              { to: '/my/campaigns', label: 'Ruang Mahasiswa', icon: UserRound, end: false, filled: false },
+              { to: '/my/campaigns', label: 'Campaign Saya', icon: UserRound, end: false, filled: false },
+              { to: '/my/donations', label: 'Donasi Saya', icon: HandHeart, end: false, filled: false },
               { to: '/my/points', label: 'Poin Comserve', icon: Award, end: false, filled: false },
             ]
           : []),
-        ...(isAdmin ? [{ to: '/admin', label: 'Admin', icon: LayoutDashboard, end: false, filled: true }] : []),
       ];
 
   return (
     <div className="flex h-full flex-col text-white">
       {/* CHANGE berpindah antara area admin dan area mahasiswa. */}
       <RoleCard
-        role={inAdmin ? 'Admin' : !me ? 'Pengunjung' : isAdmin ? 'Admin' : 'Student'}
+        role={inAdmin ? 'Admin' : me ? 'Student' : 'Pengunjung'}
         name={me?.name}
         changeTo={isAdmin ? (inAdmin ? '/' : '/admin') : undefined}
         className="m-3"

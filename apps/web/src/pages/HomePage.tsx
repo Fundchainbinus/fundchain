@@ -27,17 +27,15 @@ function SummaryStats() {
   const totalDonations = cs.reduce((n, c) => n + c.donorCount, 0);
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Stat large label="Dana terkumpul" value={rupiah(cs.reduce((n, c) => n + c.currentAmount, 0))} hint={`Dari ${totalDonations} donasi berhasil`} />
-      <Stat large label="Kampanye publik" value={`${cs.length} kampanye`} hint={`${by('ACTIVE')} Active · ${by('COMPLETED')} Berakhir · ${by('FROZEN')} Frozen`} />
+    <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-4">
+      <Stat label="Dana terkumpul" value={rupiah(cs.reduce((n, c) => n + c.currentAmount, 0))} hint={`Dari ${totalDonations} donasi berhasil`} />
+      <Stat label="Kampanye publik" value={`${cs.length} kampanye`} hint={`${by('ACTIVE')} Active · ${by('COMPLETED')} Berakhir · ${by('FROZEN')} Frozen`} />
       <Stat
-        large
         label={me ? <>Donasi saya · <b className="font-semibold text-ink">{me.name.split(' ')[0]}</b></> : 'Donasi saya'}
         value={me ? rupiah(mySummary?.paidTotal ?? 0) : '—'}
         hint={me ? `${mySummary?.counts.PAID ?? 0} pembayaran berhasil` : 'Login untuk melihat donasi Anda'}
       />
       <Stat
-        large
         label="Integritas donasi"
         value={`${integ('VERIFIED')} / ${totalDonations} Verified`}
         hint={`${integ('TAMPERED')} Tampered · ${integ('PENDING')} Pending`}
@@ -61,7 +59,7 @@ export function HomePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="page-title">FundChain</h1>
+        <h1 className="text-[28px] font-normal text-ink">FundChain</h1>
         <p className="mt-1 text-[13px] text-ink">Penggalangan dana mahasiswa BINUS · transparan dari donasi hingga pencairan.</p>
       </div>
       <InfoNote>

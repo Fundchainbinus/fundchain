@@ -26,15 +26,9 @@ import type { AdminDisbursement, AuditLog, CampaignDetail, CampaignSummary, Chai
 const count = <T,>(rows: T[], pred: (r: T) => boolean) => rows.filter(pred).length;
 
 /** Kolom konten admin; sidebar biru dirender oleh Layout (dibuka/tutup lewat ikon grid). */
+/** Bingkai (sidebar, padding, footer) sudah dipasang Layout untuk semua role. */
 export function AdminLayout() {
-  return (
-    <div className="flex min-w-0 flex-1 flex-col bg-white">
-      <div className="flex-1 px-4 py-6">
-        <Outlet />
-      </div>
-      <footer className="bg-footer px-4 py-5 text-[13px] text-white">Copyright © BINUS University. All rights reserved.</footer>
-    </div>
-  );
+  return <Outlet />;
 }
 
 function ChainCard({ chain, onRefresh, refreshing }: { chain?: ChainInfo; onRefresh?: () => void; refreshing?: boolean }) {

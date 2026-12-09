@@ -1,14 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Blocks, BookOpen, LogIn, LogOut, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { errorMessage, get, post } from '../lib/api';
 import { requestGoogleAccessToken } from '../lib/google';
 import { useConfig, useMe } from '../lib/hooks';
 import { AppSidebar } from './AppSidebar';
 import { BottomNav } from './BottomNav';
 import { useFocusTrap } from './ConfirmDialog';
-import { RoleCard } from './RoleCard';
 import { OnboardingGuide, hasSeenOnboarding, markOnboardingSeen } from './OnboardingGuide';
 import { Spinner } from './ui';
 import { useSession } from '../lib/session';
@@ -195,78 +194,26 @@ function DecorativeBell() {
   );
 }
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
-}
-
-// Baris aplikasi BINUSMaya dari Pengunjung.png. Hanya FundChain yang aktif di aplikasi ini.
-const APPS = [
-  ['lms', 'LMS'],
-  ['academic-service', 'Academic Service'],
-  ['beelingua', 'Beelingua'],
-  ['library', 'Library'],
-  ['student-activity', 'Student Activity'],
-  ['binus-support', 'BINUS Support'],
-  ['enrichment', 'Enrichment'],
-  ['freshmen', 'Freshmen'],
-  ['neksus', 'Neksus'],
-  ['thesis', 'Thesis'],
-  ['binus-square', 'BINUS Square'],
-  ['fundchain', 'FundChain'],
-  ['customize', 'Customize'],
-];
-
-/** Banner, kartu Role, dan baris aplikasi seperti header "MY DASHBOARD" di Pengunjung.png. */
-function StudentBanner() {
-  const { me, isAdmin } = useMe();
-  return (
-    <div className="bg-white">
-      <div className="relative">
-        <div className="h-[160px] bg-cover bg-center" style={{ backgroundImage: 'url(/figma/banner.jpg)' }} />
-        <div className="absolute inset-x-0 top-6 flex items-start gap-4 px-4">
-          <RoleCard
-            role={!me ? 'Pengunjung' : isAdmin ? 'Admin' : 'Student'}
-            name={me?.name}
-            changeTo={isAdmin ? '/admin' : undefined}
-            className="hidden w-[280px] shrink-0 sm:flex"
-          />
-          <div className="pt-8 text-white">
-            <p className="text-[22px]">{greeting()},</p>
-            <p className="text-2xl uppercase sm:text-[30px] sm:leading-tight [overflow-wrap:anywhere]">{me?.name ?? 'Binusian'}</p>
-          </div>
-        </div>
-      </div>
-      {/* Hanya FundChain yang berfungsi; ubin lain murni branding BINUSMaya (aria-hidden, tidak bisa difokus). */}
-      <div className="no-scrollbar flex gap-6 overflow-x-auto px-4 pb-6 pt-[78px] sm:justify-between sm:gap-2">
-        {APPS.map(([key, label]) =>
-          key === 'fundchain' ? (
-            <Link key={key} to="/" className="flex w-[84px] shrink-0 flex-col items-center gap-1.5 text-center" aria-label="FundChain (aplikasi aktif)">
-              <img src="/figma/app-fundchain-active.png" alt="" className="h-12 w-12" />
-              <span className="text-[11px] font-bold text-navy-deep">{label}</span>
-            </Link>
-          ) : (
-            <span key={key} className="flex w-[84px] shrink-0 cursor-default select-none flex-col items-center gap-1.5 text-center" title="Segera hadir" aria-hidden>
-              <img src={`/figma/app-${key}.png`} alt="" className="h-12 w-12" />
-              <span className="text-[11px] text-ink">{label}</span>
-            </span>
-          ),
-        )}
-      </div>
-    </div>
-  );
-}
-
 const isDesktop = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
 
 export function Layout() {
-  const { me, isAdmin } = useMe();
+  const { me } = useMe();
   const location = useLocation();
   const inAdmin = location.pathname.startsWith('/admin');
-  // Admin di desktop: sidebar menempel di kiri (Frame-1). Selain itu: laci yang muncul saat ikon grid diklik.
-  const [sidebarOpen, setSidebarOpen] = useState(() => inAdmin && isDesktop());
-  const docked = inAdmin && isDesktop();
-  useEffect(() => setSidebarOpen(inAdmin && isDesktop()), [inAdmin]);
+  // Semua role memakai tata letak admin (Frame-1): di desktop sidebar menempel di kiri, di layar kecil
+  // jadi laci yang muncul saat ikon grid diklik. Ganti role lewat tombol CHANGE di kartu Role.
+  const [desktop, setDesktop] = useState(isDesktop);
+  const [sidebarOpen, setSidebarOpen] = useState(isDesktop);
+  const docked = desktop;
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => {
+      setDesktop(mq.matches);
+      setSidebarOpen(mq.matches);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   // Laci (bukan sidebar menempel) = dialog modal: Esc menutup, fokus terjebak, lalu kembali ke tombol grid.
   const drawerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -286,15 +233,6 @@ export function Layout() {
   };
   const reopenGuide = () => setGuideOpen(true);
 
-  const links = [
-    { to: '/', label: 'FundChain', end: true },
-    { to: '/csr', label: 'Mitra CSR' },
-    ...(me ? [{ to: '/my/campaigns', label: 'Ruang Mahasiswa' }] : []),
-    ...(isAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
-  ];
-  const navClass = ({ isActive }: { isActive: boolean }) =>
-    `-mb-px whitespace-nowrap border-b-2 px-5 py-3 text-[15px] transition ${isActive ? 'border-accent text-accent' : 'border-transparent text-slate-500 hover:text-ink'}`;
-
   return (
     <div className="has-bottom-nav flex min-h-screen flex-col">
       <header className="sticky top-0 z-50 border-b border-line bg-white">
@@ -313,7 +251,7 @@ export function Layout() {
           <Link to="/" className="flex min-w-0 items-center gap-4" aria-label="FundChain beranda">
             <BinusmayaLogo />
             <span className="hidden h-6 w-px bg-line sm:block" aria-hidden />
-            <span className="hidden text-sm uppercase text-ink sm:inline">{inAdmin ? 'FundChain' : 'My Dashboard'}</span>
+            <span className="hidden text-sm uppercase text-ink sm:inline">FundChain</span>
           </Link>
           <div className="ml-auto flex items-center gap-4">
             {me && (
@@ -376,31 +314,10 @@ export function Layout() {
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {!inAdmin && (
-            <>
-              <StudentBanner />
-              <nav className="no-scrollbar flex justify-center overflow-x-auto overflow-y-hidden border-b border-line bg-white" aria-label="Navigasi utama">
-                {links.map((l) => (
-                  <NavLink key={l.to} to={l.to} end={l.end} className={navClass}>
-                    {l.label}
-                  </NavLink>
-                ))}
-              </nav>
-            </>
-          )}
-          <main key={location.pathname} className={inAdmin ? 'flex flex-1 flex-col' : 'w-full flex-1 bg-[#F5F5F5] px-4 pb-12 pt-6'}>
+          <main key={location.pathname} className="flex-1 bg-white px-4 py-6">
             <Outlet />
           </main>
-
-          {/* Admin punya footer gelap sendiri di kolom konten (lihat AdminLayout). */}
-          {!inAdmin && (
-            <footer className="border-t border-line bg-white">
-              <div className="flex justify-between gap-4 px-4 py-4 text-[13px] text-ink">
-                <span>© {new Date().getFullYear()} BINUS Higher Education</span>
-                <span>BINUSMAYA</span>
-              </div>
-            </footer>
-          )}
+          <footer className="bg-footer px-4 py-5 text-[13px] text-white">Copyright © BINUS University. All rights reserved.</footer>
         </div>
       </div>
       <BottomNav />
